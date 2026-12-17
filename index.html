@@ -7,7 +7,7 @@
 <style>
   /* The page is an auction listing. The migration is a lot with a closing time and a running total;
      deposits are the bid history. Light: white and blue. Dark: silver and gold. */
-  :root { --bg: #ffffff; --text: #10182b; --muted: #5d6880; --key: #0a34d6; --rule: #c9d3ea; --cell: #eef2fb; --bar-text: #ffffff; --flash: #dfe7ff; }
+  :root { --bg: #ffffff; --text: #10182b; --muted: #5d6880; --key: #0033cc; --rule: #c9d3ea; --cell: #eef2fb; --bar-text: #ffffff; --flash: #dfe7ff; }
   :root[data-theme="dark"] { --bg: #0b0b0c; --text: #cfd3d8; --muted: #8b9097; --key: #d9aa2b; --rule: #3a3a3c; --cell: #161617; --bar-text: #0b0b0c; --flash: #3a2f0e; }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text); }
@@ -246,7 +246,7 @@
     v2Supply: null, head: 0, headTs: 0, lastLogBlock: 0, lastOk: 0, synced: false, syncNote: '' };
   const events = [];                   // { b, ts, k, a, amt, tx, li }
   const seen = new Set();
-  let liveMode = false, dirty = true;
+  let liveMode = false, dirty = true, baseBlock = BAKED.toBlock;
   const shown = { pct: 0, tokens: 0 }; // what the big numbers currently display (they ease toward the real value)
 
   function addEvent(e) {
@@ -329,7 +329,7 @@
   }
   function saveCache() {
     try {
-      const ev = events.filter(e => e.b > BAKED.toBlock).map(({ b, ts, k, a, amt, tx, li }) => ({ b, ts, k, a, amt, tx, li }));
+      const ev = events.filter(e => e.b > baseBlock).map(({ b, ts, k, a, amt, tx, li }) => ({ b, ts, k, a, amt, tx, li }));
       localStorage.setItem(cacheKey(), JSON.stringify({ toBlock: S.lastLogBlock, ev }));
     } catch (e) {}
   }
@@ -420,7 +420,7 @@
       $('tLeftSub').textContent = nf(left / supply * 100, 2) + '% of supply not yet deposited';
       $('tokensSub').textContent = 'of ' + compact(supply) + ' total supply';
     }
-    $('tHolders').textContent = S.synced || BAKED.ev.length ? nf(D.holders.length) : '–';
+    $('tHolders').textContent = S.synced || events.length ? nf(D.holders.length) : '–';
     $('tDeps').textContent = nf(D.deps);
     $('tDepsSub').textContent = D.wds ? nf(D.wds) + ' withdrawals so far' : 'no withdrawals so far';
     $('t24').textContent = (D.in24 >= 0 ? '+' : '−') + compact(Math.abs(D.in24));
@@ -584,8 +584,11 @@
 
   // ---------- start ----------
   (async () => {
-    for (const e of BAKED.ev) addEvent({ b: e[0], ts: e[1], k: e[2] ? 'wd' : 'dep', a: e[3], amt: e[4], tx: e[5], li: e[6] });
-    S.lastLogBlock = BAKED.toBlock;
+    // History comes from history.json (kept fresh by a scheduled GitHub Action); the copy built into this file is the fallback.
+    let H = BAKED;
+    try { const r = await fetch('history.json', { cache: 'no-cache' }); if (r.ok) { const j = await r.json(); if (j && Array.isArray(j.ev) && j.toBlock > H.toBlock) H = j; } } catch (e) {}
+    for (const e of H.ev) addEvent({ b: e[0], ts: e[1], k: e[2] ? 'wd' : 'dep', a: e[3], amt: e[4], tx: e[5], li: e[6] });
+    baseBlock = H.toBlock; S.lastLogBlock = H.toBlock;
     requestAnimationFrame(ease);
     setInterval(tick, 1000); tick();
     setInterval(loadConfig, 60000);
